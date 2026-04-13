@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LeadFunnel — UCEMA Lead Scoring</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap');
+:root {
+  --bg:#090a0e;--s1:#10111a;--s2:#171825;--s3:#1e2030;--s4:#262840;
+  --brd:#2a2d45;--brd2:#363a58;
+  --tx:#e4e5f0;--tx2:#9b9db5;--tx3:#636680;
+  --acc:#5b6cf7;--acc2:#7c8aff;--acc-g:rgba(91,108,247,.25);
+  --hot:#18ffb2;--hot-bg:rgba(252, 71, 0, 0.12);--hot-brd:#18ffb2;
+  --muy-hot:#15ff00;--muy-hot-bg:rgba(255,45,85,.15);--muy-hot-brd:#15ff00;
+  --warm:#f0a030;--warm-bg:rgba(240,160,48,.12);--warm-brd:#f0a030;
+  --cold:#ff7708;--cold-bg:rgba(74,140,204,.12);--cold-brd:rgba(74,140,204,.3);
+  --frozen:#ff0000;--frozen-bg:rgba(255, 5, 5, 0.1);--frozen-brd:rgba(122,139,168,.25);
+  --ok:#34d399;
+  --r:10px;--r2:14px;--r3:20px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Outfit',sans-serif;background:var(--bg);color:var(--tx);min-height:100vh}
+.app{max-width:1440px;margin:0 auto;padding:20px 24px 60px}
+code,.mono{font-family:'JetBrains Mono',monospace}
+
+/* ---- Header ---- */
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:16px 0 28px;border-bottom:1px solid var(--brd);margin-bottom:24px}
+.hdr-logo{display:flex;align-items:center;gap:12px}
+.hdr-icon{width:40px;height:40px;background:linear-gradient(135deg,var(--acc),#a78bfa);border-radius:10px;display:grid;place-items:center;font-size:18px;box-shadow:0 4px 20px var(--acc-g)}
+.hdr h1{font-size:20px;font-weight:700;letter-spacing:-.5px}
+.hdr h1 b{color:var(--acc)}
+.hdr-kpis{display:flex;gap:20px}
+.kpi{text-align:right}
+.kpi .v{font-family:'JetBrains Mono',monospace;font-size:26px;font-weight:700;color:var(--acc)}
+.kpi .l{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.8px}
+
+/* ---- Panels (collapsible) ---- */
+.panel{margin-bottom:16px;background:var(--s1);border:1px solid var(--brd);border-radius:var(--r2);overflow:hidden}
+.panel-head{padding:14px 20px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;transition:background .15s}
+.panel-head:hover{background:var(--s2)}
+.panel-head h3{font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px}
+.panel-body{padding:20px;display:none}
+.panel-body.open{display:block}
+.chevron{border:none;background:none;color:var(--tx3);font-size:16px;cursor:pointer;transition:transform .25s}
+.chevron.open{transform:rotate(180deg)}
+
+/* ---- Forms ---- */
+.fg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.fg label{display:block;font-size:11px;color:var(--tx3);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px}
+.fg input,.fg select,.fg textarea{width:100%;padding:9px 12px;background:var(--s3);border:1px solid var(--brd);border-radius:8px;color:var(--tx);font-family:inherit;font-size:13px;outline:none;transition:border-color .15s}
+.fg input:focus,.fg select:focus,.fg textarea:focus{border-color:var(--acc)}
+.fg select option{background:var(--s3)}
+.fg textarea{resize:vertical;min-height:54px;grid-column:1/-1}
+.btn{padding:9px 22px;border:none;border-radius:8px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:all .15s}
+.btn-acc{background:var(--acc);color:#fff;margin-top:16px}
+.btn-acc:hover{background:var(--acc2);box-shadow:0 4px 16px var(--acc-g)}
+
+/* ---- Upload ---- */
+.upload{border:2px dashed var(--brd);border-radius:var(--r2);padding:40px;text-align:center;cursor:pointer;transition:all .2s;background:var(--s1);position:relative;overflow:hidden;margin-bottom:16px}
+.upload::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,var(--acc-g),transparent 70%);opacity:0;transition:opacity .25s}
+.upload:hover{border-color:var(--acc)}.upload:hover::before{opacity:1}
+.upload.drag{border-color:var(--acc);background:var(--s2)}.upload.drag::before{opacity:1}
+.upload-icon{font-size:40px;margin-bottom:10px;position:relative}
+.upload-t{font-size:15px;font-weight:500;position:relative}
+.upload-s{font-size:13px;color:var(--tx3);position:relative;margin-top:4px}
+.upload-f{display:flex;gap:6px;justify-content:center;margin-top:12px;position:relative}
+.fbadge{font-family:'JetBrains Mono',monospace;font-size:10px;padding:3px 10px;background:var(--s3);border-radius:16px;color:var(--tx3);border:1px solid var(--brd)}
+input[type="file"]{display:none}
+.ocr-warn{background:var(--warm-bg);border:1px solid var(--warm-brd);border-radius:8px;padding:10px 14px;margin-top:12px;font-size:12px;color:var(--warm);display:none}
+
+/* ---- Results ---- */
+.results{margin-top:24px}
+.res-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:12px}
+.res-head h2{font-size:17px;font-weight:600}
+.res-actions{display:flex;align-items:center;gap:10px}
+.btn-export{padding:8px 18px;background:linear-gradient(135deg,var(--ok),#059669);color:#fff;border:none;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;cursor:pointer;transition:all .15s;text-transform:uppercase;letter-spacing:.5px;display:flex;align-items:center;gap:5px}
+.btn-export:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(52,211,153,.3)}
+.sort-sel{padding:6px 10px;background:var(--s1);border:1px solid var(--brd);border-radius:8px;color:var(--tx);font-family:inherit;font-size:12px;outline:none;cursor:pointer}
+
+/* ---- Temp bar ---- */
+.temp-bar{display:flex;height:6px;border-radius:3px;overflow:hidden;margin-bottom:20px;gap:2px}
+.temp-seg{border-radius:3px;min-width:3px;transition:flex .5s ease}
+
+/* ---- Filter chips ---- */
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:16px}
+.chip{font-family:'JetBrains Mono',monospace;font-size:10px;padding:5px 12px;border-radius:16px;border:1px solid var(--brd);background:var(--s1);color:var(--tx3);cursor:pointer;transition:all .15s;display:flex;align-items:center;gap:5px}
+.chip:hover{background:var(--s2)}
+.chip.on{border-color:currentColor;color:var(--tx)}
+.chip-dot{width:7px;height:7px;border-radius:50%}
+.chip-n{background:var(--s3);padding:1px 5px;border-radius:8px;font-size:9px}
+
+/* ---- Lead cards ---- */
+.cards{display:flex;flex-direction:column;gap:7px}
+.card{background:var(--s1);border:1px solid var(--brd);border-radius:var(--r);padding:14px 18px;display:grid;grid-template-columns:52px 1fr 170px 110px;align-items:center;gap:14px;transition:all .15s;cursor:default}
+.card:hover{background:var(--s2);border-color:var(--s4)}
+.score-ring{width:52px;height:52px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;border:2.5px solid;font-family:'JetBrains Mono',monospace}
+.score-ring .sv{font-size:16px;font-weight:700;line-height:1}
+.score-ring .sl{font-size:8px;font-weight:400;opacity:.7;margin-top:1px}
+.card-info h4{font-size:14px;font-weight:500;margin-bottom:3px}
+.card-meta{font-size:11px;color:var(--tx3);display:flex;gap:10px;flex-wrap:wrap}
+.card-meta span{display:flex;align-items:center;gap:3px}
+.card-details{font-size:11px;color:var(--tx3)}
+.card-details div{margin-bottom:2px}
+.temp-badge{font-family:'JetBrains Mono',monospace;font-size:10px;padding:6px 14px;border-radius:16px;text-align:center;font-weight:700;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+.t-muy-hot .score-ring{border-color:var(--muy-hot);color:var(--muy-hot)}
+.t-muy-hot .temp-badge{background:var(--muy-hot-bg);color:var(--muy-hot);border:1px solid var(--muy-hot-brd)}
+.t-hot .score-ring{border-color:var(--hot);color:var(--hot)}
+.t-hot .temp-badge{background:var(--hot-bg);color:var(--hot);border:1px solid var(--hot-brd)}
+.t-warm .score-ring{border-color:var(--warm);color:var(--warm)}
+.t-warm .temp-badge{background:var(--warm-bg);color:var(--warm);border:1px solid var(--warm-brd)}
+.t-cold .score-ring{border-color:var(--cold);color:var(--cold)}
+.t-cold .temp-badge{background:var(--cold-bg);color:var(--cold);border:1px solid var(--cold-brd)}
+.t-frozen .score-ring{border-color:var(--frozen);color:var(--frozen)}
+.t-frozen .temp-badge{background:var(--frozen-bg);color:var(--frozen);border:1px solid var(--frozen-brd)}
+
+/* ---- Criteria breakdown ---- */
+.breakdown{display:none;grid-column:1/-1;padding-top:10px;border-top:1px solid var(--brd);margin-top:6px}
+.card.exp .breakdown{display:block}
+.brk-row{display:flex;justify-content:space-between;align-items:center;font-size:11px;padding:3px 0}
+.brk-label{color:var(--tx3);flex:1}
+.brk-bar{width:100px;height:5px;background:var(--s3);border-radius:3px;margin:0 10px;overflow:hidden}
+.brk-fill{height:100%;border-radius:3px;transition:width .4s ease}
+.brk-val{font-family:'JetBrains Mono',monospace;font-weight:600;width:32px;text-align:right;font-size:10px}
+.brk-w{font-family:'JetBrains Mono',monospace;color:var(--tx3);font-size:9px;width:36px;text-align:right}
+.click-hint{font-size:10px;color:var(--tx3);text-align:right}
+
+/* ---- Loading ---- */
+.loading{position:fixed;inset:0;background:rgba(9,10,14,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1000;backdrop-filter:blur(6px)}
+.spin{width:44px;height:44px;border:3px solid var(--brd);border-top-color:var(--acc);border-radius:50%;animation:sp .7s linear infinite;margin-bottom:14px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.load-t{color:var(--tx3);font-size:13px}
+
+.empty{text-align:center;padding:50px 20px;color:var(--tx3)}
+.empty .ei{font-size:44px;margin-bottom:14px}
+.empty p{font-size:13px}
+
+@media(max-width:900px){.card{grid-template-columns:48px 1fr auto;gap:10px}.card-details,.click-hint{display:none}.hdr{flex-direction:column;gap:14px;align-items:flex-start}.hdr-kpis{align-self:flex-start}.kpi{text-align:left}.fg{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.app{padding:14px}.upload{padding:28px 16px}.fg{grid-template-columns:1fr}.card{grid-template-columns:1fr;gap:6px;padding:12px}.score-ring{display:none}.chips{gap:5px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Header -->
+  <div class="hdr">
+    <div class="hdr-logo"><div class="hdr-icon">◈</div><h1>Lead<b>Funnel</b> <span style="font-size:11px;color:var(--tx3);font-weight:400;margin-left:4px">v2 — Weighted Scoring</span></h1></div>
+    <div class="hdr-kpis">
+      <div class="kpi"><div class="v" id="kTotal">0</div><div class="l">Leads</div></div>
+      <div class="kpi"><div class="v" id="kAvg">—</div><div class="l">Score Prom.</div></div>
+      <div class="kpi"><div class="v" id="kHot" style="color:var(--hot)">0</div><div class="l">Calientes</div></div>
+    </div>
+  </div>
+
+  <!-- Salesforce -->
+  <div class="panel"><div class="panel-head" onclick="toggle('sf')"><h3>☁️ Conexión Salesforce (API)</h3><button class="chevron" id="sf-chv">▼</button></div><div class="panel-body" id="sf-body">
+  <div id="sfCorsWarn" style="display:none;background:rgba(240,160,48,.12);border:1px solid #f0a030;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px;color:#f0a030;line-height:1.6">
+    ⚠️ <b>Estás abriendo el archivo localmente (file://)</b> — el navegador bloquea llamadas a Salesforce por política CORS. Para que la conexión funcione, <b>hosteá este archivo en un servidor</b> (ej: Render, GitHub Pages, o cualquier servidor web). La importación por Excel/CSV funciona sin servidor.
+  </div>
+  <div style="font-size:12px;color:var(--tx3);margin-bottom:14px;line-height:1.6">Importar leads de <code>Formulario_web__c</code> vía OAuth. <a href="https://help.salesforce.com/s/articleView?id=sf.connected_app_create.htm" target="_blank" style="color:var(--acc)">Guía Connected App →</a></div>
+  <div class="fg">
+    <div><label>Dominio</label><input id="sfD" value="ucema2.lightning.force.com"></div>
+    <div><label>Client ID</label><input id="sfCI" placeholder="Consumer Key"></div>
+    <div><label>Client Secret</label><input type="password" id="sfCS"></div>
+    <div><label>Username</label><input id="sfU" placeholder="usuario@ucema.edu.ar"></div>
+    <div><label>Contraseña</label><input type="password" id="sfP" placeholder="Tu contraseña de Salesforce"></div>
+    <div><label>Security Token</label><input type="password" id="sfT" placeholder="Token de seguridad (de tu perfil SF)"><div style="font-size:10px;color:var(--tx3);margin-top:4px">Perfil → Configuración → Restablecer token de seguridad</div></div>
+    <div style="grid-column:1/-1"><label>SOQL Query</label><input id="sfQ" value="SELECT Id,Nombre__c,Apellido__c,DNI__c,Telefono__c,Email__c,Colegio__c,Origen__c,Beca__c,Programa__c,Semestre__c,Motivacion__c FROM Formulario_web__c ORDER BY CreatedDate DESC LIMIT 200"></div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:16px"><button class="btn btn-acc" style="margin:0" id="sfBtn">⚡ Importar</button><span id="sfSt" style="font-size:11px;color:var(--tx3)"></span></div>
+  <div id="sfMap" style="display:none;margin-top:12px;padding:12px;background:var(--s3);border-radius:8px;font-size:11px"><b style="color:var(--tx)">Mapeo:</b><div id="sfMapL" style="margin-top:6px;color:var(--tx3)"></div></div>
+</div></div>
+
+  <!-- Upload -->
+  <div class="upload" id="dropZone"><div class="upload-icon">📂</div><div class="upload-t">Arrastrá o hacé clic para subir archivos</div><div class="upload-s">Excel, CSV o imágenes (OCR)</div><div class="upload-f"><span class="fbadge">.xlsx</span><span class="fbadge">.csv</span><span class="fbadge">.png</span><span class="fbadge">.jpg</span></div></div>
+  <input type="file" id="fileIn" accept=".xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp" multiple>
+  <div class="ocr-warn" id="ocrW">⚠ OCR aproximado — verificá los datos extraídos.</div>
+
+  <!-- Manual -->
+  <div class="panel"><div class="panel-head" onclick="toggle('man')"><h3>✏️ Carga manual</h3><button class="chevron" id="man-chv">▼</button></div><div class="panel-body" id="man-body"><div class="fg">
+    <div><label>Nombre</label><input id="fNom"></div>
+    <div><label>Apellido</label><input id="fApe"></div>
+    <div><label>DNI</label><input id="fDni"></div>
+    <div><label>Teléfono</label><input id="fTel"></div>
+    <div><label>Email</label><input id="fEm"></div>
+    <div><label>Colegio / Universidad</label><input id="fCol"></div>
+    <div><label>Programa de interés</label><select id="fProg"><option value="">— Seleccionar —</option><optgroup label="Core Cluster (100pts)"><option value="LIE">LIE — Lic. en Economía</option><option value="LIA">LIA — Lic. en Administración</option><option value="LIFI">LIFI — Lic. en Finanzas</option><option value="LIEM">LIEM — Lic. en Economía Empresarial</option><option value="CCP">CCP — Contador Público</option></optgroup><optgroup label="Tech Cluster (80pts)"><option value="LIND">LIND — Ing. en Informática</option><option value="LIAN">LIAN — Lic. en Analítica Empresarial</option><option value="ININF">ININF — Ing. Informática</option><option value="INIA">INIA — Ing. en Inteligencia Artificial</option></optgroup><optgroup label="Expansion (60pts)"><option value="LIRI">LIRI — Lic. en RRII</option><option value="LICP">LICP — Lic. en Ciencia Política</option><option value="LIMA">LIMA — Lic. en Marketing</option><option value="ABOG">ABOG — Abogacía</option><option value="ACTU">ACTU — Actuario</option><option value="BA">BA — Business Administration</option></optgroup></select></div>
+    <div><label>Semestre de ingreso</label><select id="fSem"><option value="">— Seleccionar —</option><option value="actual">Semestre actual / próximo</option><option value="siguiente">Siguiente semestre</option><option value="proximo_anio">Próximo año</option><option value="no_se">No sé / sin dato</option></select></div>
+    <div><label>Canal de origen</label><select id="fOrig"><option value="">— Seleccionar —</option><option value="referido">Comunidad / Referido</option><option value="rree">RREE / Feria</option><option value="web">Consulta Web orgánica</option><option value="cpc">Pauta CPC</option><option value="espontaneo">Espontáneo sin contexto</option></select></div>
+    <div><label>¿Solicita Beca?</label><select id="fBeca"><option value="no">No</option><option value="si">Sí</option></select></div>
+    <div><label>¿Asistimos a la feria?</label><select id="fFeria"><option value="">— No aplica —</option><option value="si">Sí</option><option value="no">No</option></select></div>
+    <textarea id="fMotiv" placeholder="¿Por qué UCEMA? — Motivación declarada del lead (dejar vacío si no hay)"></textarea>
+  </div><button class="btn btn-acc" id="addBtn">+ Agregar Lead</button></div></div>
+
+  <!-- Results -->
+  <div class="results" id="resSection" style="display:none">
+    <div class="res-head"><h2>Resultados del Scoring</h2><div class="res-actions"><button class="btn-export" id="expBtn">📥 Exportar Excel</button><select class="sort-sel" id="sortSel"><option value="score-desc">Mayor score</option><option value="score-asc">Menor score</option><option value="name">Nombre A-Z</option></select></div></div>
+    <div class="temp-bar" id="tempBar"></div>
+    <div class="chips" id="chips"></div>
+    <div class="cards" id="cardList"></div>
+  </div>
+  <div class="empty" id="emptyState"><div class="ei">🔍</div><p>Subí un archivo o cargá un lead para comenzar</p></div>
+</div>
+<div class="loading" id="loader" style="display:none"><div class="spin"></div><div class="load-t" id="loadTx">Procesando...</div></div>
+
+<script>
+// ============================================================
+// SCORING ENGINE v2 — Weighted 0-100
+// ============================================================
+const TIERS = [
+  { key:'muy-hot', label:'Muy Caliente', min:81, max:100, css:'t-muy-hot', color:'#ff2d55', desc:'Prioridad máxima, contacto inmediato' },
+  { key:'hot',     label:'Caliente',     min:66, max:80,  css:'t-hot',     color:'#ff6b35', desc:'Contacto en <24hs' },
+  { key:'warm',    label:'Tibio',        min:50, max:65,  css:'t-warm',    color:'#f0a030', desc:'Seguimiento estándar' },
+  { key:'cold',    label:'Frío',         min:31, max:49,  css:'t-cold',    color:'#4a8ccc', desc:'Flujo automatizado' },
+  { key:'frozen',  label:'Congelado',    min:0,  max:30,  css:'t-frozen',  color:'#7a8ba8', desc:'Descartable / no consume tiempo' },
+];
+function getTier(score) { for (const t of TIERS) if (score >= t.min && score <= t.max) return t; return TIERS[2]; }
+
+// ---- 1. Programa de interés (25%) ----
+const CORE = ['LIE','LIA','LIFI','LIEM','CCP'];
+const TECH = ['LIND','LIAN','ININF','INIA'];
+const EXPN = ['LIRI','LICP','LIMA','ABOG','ACTU','BA'];
+function scorePrograma(prog) {
+  if (!prog) return { raw:20, detail:'Sin programa definido' };
+  const p = prog.toUpperCase().trim();
+  // Handle multi-program: "LIMA N,INIA" → take the best match
+  const parts = p.split(/[,;\/\s]+/).map(x => x.replace(/\s*N$/,'').trim()).filter(x => x);
+  let bestRaw = 20, bestCode = '';
+  for (const part of parts) {
+    if (CORE.includes(part)) { if (100 > bestRaw) { bestRaw = 100; bestCode = part; } }
+    else if (TECH.includes(part)) { if (80 > bestRaw) { bestRaw = 80; bestCode = part; } }
+    else if (EXPN.includes(part)) { if (60 > bestRaw) { bestRaw = 60; bestCode = part; } }
+    else { for (const c of CORE) if (part.includes(c) && 100 > bestRaw) { bestRaw = 100; bestCode = c; }
+           for (const c of TECH) if (part.includes(c) && 80 > bestRaw) { bestRaw = 80; bestCode = c; }
+           for (const c of EXPN) if (part.includes(c) && 60 > bestRaw) { bestRaw = 60; bestCode = c; } }
+  }
+  if (bestRaw === 100) return { raw:100, detail:`${p} → Core (${bestCode})` };
+  if (bestRaw === 80)  return { raw:80,  detail:`${p} → Tech (${bestCode})` };
+  if (bestRaw === 60)  return { raw:60,  detail:`${p} → Expansion (${bestCode})` };
+  return { raw:20, detail:`${p} — no clasificado` };
+}
+
+// ---- 2. Inmediatez de ingreso (15%) ----
+function scoreSemestre(sem) {
+  if (!sem) return { raw:10, detail:'Sin dato de ingreso' };
+  const s = String(sem).trim();
+  const sl = s.toLowerCase();
+  // Parse "2026SEM 1" / "2025SEM 2" format
+  const m = s.match(/(\d{4})\s*SEM\s*(\d)/i);
+  if (m) {
+    const yr = parseInt(m[1]), sm = parseInt(m[2]);
+    // Reference: today is April 2026 → current semester = 2026 SEM1 just ended, SEM2 is next
+    const NOW_YR = 2026, NOW_SEM = 1; // SEM1 already closed
+    const targetVal = yr * 10 + sm;
+    const nowVal = NOW_YR * 10 + NOW_SEM;
+    const nextVal = NOW_SEM === 1 ? NOW_YR * 10 + 2 : (NOW_YR + 1) * 10 + 1;
+
+    if (targetVal < nowVal) return { raw:20, detail:`${s} — semestre ya cerrado` };
+    if (targetVal === nowVal) return { raw:30, detail:`${s} — semestre recién cerrado` };
+    if (targetVal === nextVal) return { raw:100, detail:`${s} — próximo semestre (inmediato)` };
+    if (yr === NOW_YR) return { raw:70, detail:`${s} — este año` };
+    if (yr === NOW_YR + 1 && sm === 1) return { raw:70, detail:`${s} — siguiente semestre` };
+    if (yr === NOW_YR + 1) return { raw:40, detail:`${s} — próximo año` };
+    if (yr > NOW_YR + 1) return { raw:30, detail:`${s} — futuro lejano` };
+    return { raw:30, detail:`${s} — pasado` };
+  }
+  if (/actual|proximo\s*sem|en\s*curso|este\s*sem/i.test(sl) || sl === 'actual') return { raw:100, detail:'Ingreso inmediato' };
+  if (/siguiente/i.test(sl) || sl === 'siguiente') return { raw:70, detail:'Siguiente semestre' };
+  if (/proximo.*a[ñn]o|a[ñn]o/i.test(sl) || sl === 'proximo_anio') return { raw:40, detail:'Próximo año' };
+  if (/no\s*s[eé]|indefinid/i.test(sl) || sl === 'no_se') return { raw:10, detail:'No sabe / indefinido' };
+  return { raw:10, detail:`"${sem}" — sin clasificar` };
+}
+
+// ---- 3. Canal de origen (15%) ----
+function scoreCanal(canal) {
+  if (!canal) return { raw:30, detail:'Sin canal informado' };
+  const c = canal.toLowerCase().trim();
+  if (/referid|comunidad|boca|amigo|conocid/i.test(c) || c === 'referido') return { raw:100, detail:'Comunidad / Referido' };
+  if (/rree|feria|expo|evento|stand/i.test(c) || c === 'rree') return { raw:80, detail:'RREE / Feria' };
+  if (/web|organi|google.*organic|consulta/i.test(c) || c === 'web') return { raw:70, detail:'Consulta web orgánica' };
+  if (/cpc|pauta|ads|paid|campañ|meta\b|facebook\b|instagram\b|google.*ads|unbounce/i.test(c) || c === 'cpc') return { raw:50, detail:'Pauta CPC / Landing' };
+  if (/espont[aá]neo|sin\s*context/i.test(c) || c === 'espontaneo') return { raw:30, detail:'Espontáneo sin contexto' };
+  return { raw:30, detail:`"${canal}" — sin clasificar` };
+}
+
+// ---- 4. Colegio/Universidad (15%) ----
+const CONVENIO_SCHOOLS = ["Academia Argüello","Argentina School","Balmoral College","Beata Imelda","Belgrano Day School","Boston College","Brick Towers College","Buenos Aires International Christian Academy","Canada School","Carmen Arriola de Marín","Chaltel College","Club Chammpagnat","Colegio Abraham Lincoln","Colegio Barker","Colegio Bayard","Colegio Bilingüe Bosque del Plata","Colegio Bilingüe Cinco Ríos","Colegio Bilingüe Crisol","Colegio Bilingüe El Buen Ayre","Colegio Bilingüe El Torreón","Colegio Bilingüe Los Caminos","Colegio Bilingüe Los Candiles","Colegio Bilingüe Los Molinos","Colegio Bilingüe Los Olivos","Colegio Bilingüe Portezuelo","Colegio Cardenal Newman","Colegio Cardenal Pironio","Colegio Cinco Ríos","Colegio Confluencia","Colegio Eccleston","Colegio Esquiú","Colegio Euskal-Echea","Colegio French","Colegio Guadalupe","Colegio Hans Christian Andersen","Colegio Horacio Watson","Colegio Informático","Colegio Jesus María","Colegio Las Cumbres","Colegio Lincoln","Colegio Los Arroyos","Colegio Los Cerros","Colegio Los Robles","Colegio Los Álamos","Colegio Lucero Norte","Colegio Manuel Belgrano Temperley","Colegio Marista Champagnat","Colegio María Montessori","Colegio Maximilano Kolbe","Colegio Medalla Milagrosa","Colegio Mekhitarista","Colegio Mirasoles","Colegio Misericordia","Colegio North Hills","Colegio Nuevo de Las Lomas","Colegio Parish Robertson","Colegio Patris","Colegio Pestalozzi","Colegio Pilgrim's","Colegio Pucará","Colegio Río De La Plata","Colegio Saint Patrick","Colegio San Agustín","Colegio San Andrés","Colegio San Javier","Colegio San José de Salto","Colegio San Marcos","Colegio San Martín de Tours","Colegio San Pablo","Colegio San Patricio","Colegio San Ramón","Colegio Santa Brígida","Colegio Santa María del Pilar","Colegio Santo Domingo en la Sierra","Colegio St. Catherine's Moorlands","Colegio Tarbut","Colegio Todos los Santos","Colegio Upsala","Colegio Ward","Colegio Wellspring","Colegio Westminster","Colegio del Arce","Colegio del Faro","Colegio del Pilar","Colegio del Salvador","Colegio del Solar","Colegio del Sur","Dailan School","Del Viso Day School","Dover High School","ECEA","Eccleston School","Escuela Argentina Modelo","Escuela Técnica ORT","ORT","Escuela Técnica Philips","Escuela de la Paz","Florida Day School","Generation College","Glasgow College","Goethe Schule","Holy Cross School","Holy Mary of Northern Hills","Holy Trinity College","Hull Cordell Highest College","Hölters Schule","Instituto Albert Einstein","Instituto La Salle","Instituto Lange Ley","Islands International School","Jefferson College","Lomas High School","Mark Twain","Master College","Michael Ham Memorial College","Northfield Nordelta","Northfield School","Northlands","Oakhill","Orange School","Palermo Chico","Quilmes High School","Riverside School","Sagrado Corazón de Jesús","Saint Charles College","Saint Martin in the Fields","San Cirano","Southern International School","St. Alban's College","St. Anthony's College","St. Brendan's College","St. Francis School","St. George's College","St. Gregory's College","St. Hilda's College","St. Luke's College","St. Margaret's School","St. Mary of the Hills","St. Mary's International College","St. Matthew's College","St. Michael's College","St. Nicholas' School","St. Patrick's School","St. Paul's College","St. Trinnean's School","Sunrise School","Sworn Junior College","Talpiot","The Global School","United High School","Villa Devoto School","Washington School","Wolfsohn","Yeshurun Torá","Bede's"];
+function norm(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[''`´]/g,"'").replace(/\s+/g,' ').trim();}
+function scoreColegio(col) {
+  if (!col || !col.trim()) return { raw:40, detail:'Sin colegio informado (Tier 3)' };
+  const inp = norm(col.trim());
+  for (const c of CONVENIO_SCHOOLS) { const cn = norm(c); if (inp===cn||(inp.includes(cn)||cn.includes(inp))&&Math.min(inp.length,cn.length)>=4) return { raw:100, detail:`"${col}" — Tier 1 CONVENIO ✓` }; }
+  const iw = inp.split(/\s+/).filter(w=>w.length>2&&!['de','del','la','el','los','las','en','y','the','of'].includes(w));
+  for (const c of CONVENIO_SCHOOLS) { const cn=norm(c); const cw=cn.split(/\s+/).filter(w=>w.length>2&&!['de','del','la','el','los','las','en','y','the','of','colegio','instituto','escuela','school','college'].includes(w)); if(!cw.length) continue; const m=iw.filter(i=>cw.some(j=>j.includes(i)||i.includes(j))).length; if(m>=2||(m===1&&cw.length===1&&iw.length<=2)) return { raw:100, detail:`"${col}" — Tier 1 CONVENIO ✓ (≈${c})` }; }
+  if (/(?:n[°ºª]?\s*\d|#\s*\d|\b\d{1,4}\b)/i.test(col.trim())) return { raw:40, detail:`"${col}" — Tier 3 (posible escuela pública)` };
+  return { raw:70, detail:`"${col}" — Tier 2 (sin convenio registrado)` };
+}
+
+// ---- 5. Motivación (15%) ----
+function scoreMotivacion(motiv) {
+  if (!motiv || !motiv.trim()) return { raw:0, detail:'Sin motivación declarada' };
+  const m = motiv.toLowerCase().trim();
+  const specifics = /programa|carrera|profesor|docente|investigaci|plan.*estudio|malla|doble.*titulaci|intercambio|pasant|networking|alumni|MBA|finanzas|econom|marketing|abogac|ingenier|inteligen|datos|anali|emprendim|startup|propuesta|diferencial|nivel.*acad/i;
+  if (specifics.test(m) && m.length > 20) return { raw:100, detail:'Motivación específica y detallada' };
+  if (specifics.test(m)) return { raw:80, detail:'Motivación con menciones específicas' };
+  if (/buena|prestigio|ranking|conocida|recomend|escuché|me dijeron|interesa/i.test(m) && m.length > 10) return { raw:50, detail:'Motivación genérica' };
+  if (m.length > 5) return { raw:50, detail:'Motivación genérica / breve' };
+  return { raw:0, detail:'Motivación no clasificable' };
+}
+
+// ---- 6. Completitud del formulario (5%) ----
+function scoreCompletitud(lead) {
+  const campos = ['nombre','apellido','dni','telefono','email','colegio','programa','semestre'];
+  let filled = 0, issues = 0;
+  for (const c of campos) { if (lead[c] && String(lead[c]).trim().length > 0) filled++; }
+  // Check inconsistencies
+  if (lead.telefono) { const d = lead.telefono.replace(/\D/g,''); if (d.length > 20 || d.length < 6) issues++; }
+  if (lead.dni) { const d = String(lead.dni).replace(/[^0-9]/g,''); if (d.length < 7 || d.length > 9) issues++; }
+  if (lead.email && !/[\w.-]+@[\w.-]+\.\w{2,}/.test(lead.email)) issues++;
+  const missing = campos.length - filled;
+  if (missing === 0 && issues === 0) return { raw:100, detail:`${filled}/${campos.length} campos completos` };
+  if (missing <= 2 && issues === 0) return { raw:60, detail:`${filled}/${campos.length} campos (faltan ${missing})` };
+  return { raw:20, detail:`${filled}/${campos.length} campos, ${issues} inconsistencia(s)` };
+}
+
+// ---- 7. DNI / Edad target (10%) ----
+function scoreDni(lead) {
+  const raw = String(lead.dni || '').replace(/[^0-9]/g, '');
+  if (!raw || raw.length < 7) return { raw: 40, detail: 'Sin DNI válido' };
+  const dni = parseInt(raw, 10);
+  const fmt = dni.toLocaleString('es-AR');
+  // Rango ideal: 48M-51M
+  if (dni >= 48000000 && dni <= 51000000) return { raw: 100, detail: `DNI ${fmt} — rango ideal (18-20 años)` };
+  // Por encima
+  if (dni > 51000000) {
+    if (dni >= 96000000) return { raw: 0,  detail: `DNI ${fmt} — extremadamente alto (96M+)` };
+    if (dni >= 93000000) return { raw: 10, detail: `DNI ${fmt} — muy alto (93M-96M)` };
+    if (dni >= 90000000) return { raw: 15, detail: `DNI ${fmt} — irregular (90M-93M)` };
+    if (dni >= 80000000) return { raw: 20, detail: `DNI ${fmt} — demasiado alto (80M-90M)` };
+    if (dni >= 60000000) return { raw: 25, detail: `DNI ${fmt} — muy por encima (60M-80M)` };
+    if (dni >= 55000000) return { raw: 40, detail: `DNI ${fmt} — por encima (55M-60M)` };
+    if (dni >= 52000000) return { raw: 50, detail: `DNI ${fmt} — levemente por encima (52M-55M)` };
+    return { raw: 70, detail: `DNI ${fmt} — apenas por encima (51M-52M)` };
+  }
+  // Por debajo
+  if (dni >= 46000000) return { raw: 70, detail: `DNI ${fmt} — levemente bajo (46M-48M)` };
+  if (dni >= 44000000) return { raw: 55, detail: `DNI ${fmt} — bajo (44M-46M)` };
+  if (dni >= 42000000) return { raw: 40, detail: `DNI ${fmt} — bastante bajo (42M-44M)` };
+  if (dni >= 40000000) return { raw: 30, detail: `DNI ${fmt} — muy bajo (40M-42M)` };
+  if (dni >= 35000000) return { raw: 20, detail: `DNI ${fmt} — muy alejado (35M-40M)` };
+  if (dni >= 25000000) return { raw: 10, detail: `DNI ${fmt} — extremadamente bajo (25M-35M)` };
+  return { raw: 0, detail: `DNI ${fmt} — fuera de rango (<25M)` };
+}
+
+// ---- 8. Teléfono válido (15%) ----
+function scoreTelefono(lead) {
+  const tel = String(lead.telefono || '').trim();
+  if (!tel) return { raw: 20, detail: 'Sin teléfono' };
+  const digits = tel.replace(/\D/g, '');
+  // Argentine numbers: max 13 digits (54 + 9 + 10 local)
+  if (digits.length > 13) return { raw: 10, detail: `Tel inválido — ${digits.length} dígitos (máx 13)` };
+  if (digits.length < 8) return { raw: 10, detail: `Tel inválido — muy corto (${digits.length} dígitos)` };
+  // CABA/GBA prefixes — including common mistakes like 54-011 instead of 54-9-11
+  const cabaPatterns = ['54911', '5411', '54011', '540911', '911', '011', '11'];
+  const isCaba = cabaPatterns.some(p => digits.startsWith(p));
+  if (isCaba) return { raw: 100, detail: `Tel OK — CABA/GBA` };
+  // Any Argentine number (549XX, 54XX) — interior
+  if (digits.startsWith('549') || digits.startsWith('54')) return { raw: 60, detail: `Tel OK — Argentina interior` };
+  return { raw: 30, detail: `Tel — prefijo no reconocido` };
+}
+
+// ---- Final weighted score ----
+// Pesos: Programa 20%, Inmediatez 15%, Canal 12%, Colegio 13%, Motivación 10%, Completitud 5%, DNI 15%, Teléfono 10%
+function evaluateLead(lead) {
+  const c = {
+    programa:     { ...scorePrograma(lead.programa),     weight:.20, label:'Programa de interés' },
+    semestre:     { ...scoreSemestre(lead.semestre),      weight:.15, label:'Inmediatez de ingreso' },
+    canal:        { ...scoreCanal(lead.origen),           weight:.12, label:'Canal de origen' },
+    colegio:      { ...scoreColegio(lead.colegio),        weight:.13, label:'Colegio / Universidad' },
+    motivacion:   { ...scoreMotivacion(lead.motivacion),  weight:.05, label:'Motivación declarada' },
+    completitud:  { ...scoreCompletitud(lead),            weight:.05, label:'Completitud formulario' },
+    dni:          { ...scoreDni(lead),                    weight:.15, label:'DNI / Edad target' },
+    telefono:     { ...scoreTelefono(lead),               weight:.15, label:'Teléfono válido' },
+  };
+  const finalScore = Math.round(Object.values(c).reduce((s,x) => s + x.raw * x.weight, 0));
+  return { ...lead, criteria: c, score: finalScore, tier: getTier(finalScore) };
+}
+
+// ============================================================
+// FILE PARSING
+// ============================================================
+function parseExcel(data) {
+  const wb=XLSX.read(data,{type:'array'}),sh=wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(sh,{header:1,defval:'',raw:true});
+  if(rows.length<1) return [];
+
+  // Helper: clean phone from Excel formula "=+541134902509" → "+541134902509"
+  function cleanPhone(v) {
+    let s = String(v||'').trim();
+    if (s.startsWith('=')) s = s.substring(1); // remove leading =
+    if (s.startsWith('+')) return s; // already clean
+    s = s.replace(/[^0-9+]/g,'');
+    if (s.length >= 10) return '+' + s;
+    return s;
+  }
+  // Helper: clean DNI from float "48363093.0" → "48363093"
+  function cleanDni(v) { return String(v||'').replace(/\.0+$/,'').replace(/[^0-9]/g,''); }
+
+  // --- Try header-based detection ---
+  const kw=['nombre','apellido','dni','tel','mail','email','colegio','escuela','origen','fuente','beca','programa','carrera','semestre','ingreso','motiv','por que','feria','asist','canal'];
+  let hIdx=-1;
+  for(let i=0;i<Math.min(5,rows.length);i++){
+    const r=rows[i].map(c=>String(c).toLowerCase().trim()).filter(c=>c);
+    if(!r.length) continue;
+    if(r.filter(c=>c.length<=25&&kw.some(k=>c.includes(k))).length/r.length>=.25){hIdx=i;break;}
+  }
+
+  if(hIdx>=0){
+    const hd=rows[hIdx].map(h=>String(h).toLowerCase().trim());
+    const fc=(...k)=>hd.findIndex(h=>k.some(x=>h.includes(x)));
+    const cm={nombre:fc('nombre','name','first'),apellido:fc('apellido','last','surname'),dni:fc('dni','documento'),telefono:fc('tel','phone','celular','whatsapp'),email:fc('mail','email','correo'),colegio:fc('colegio','escuela','school','instituc'),origen:fc('origen','fuente','source','canal','consulta','medio'),beca:fc('beca','scholarship'),programa:fc('programa','carrera','career','interes'),semestre:fc('semestre','ingreso','periodo'),motivacion:fc('motiv','por qu','why','razon'),asistioFeria:fc('asist','feria asist','fuimos')};
+    const leads=[];
+    for(let i=hIdx+1;i<rows.length;i++){const r=rows[i];if(!r||r.every(c=>!c&&c!==0)) continue;const l={};for(const[f,idx]of Object.entries(cm)){let v=idx>=0?String(r[idx]??'').trim():'';if(f==='telefono') v=cleanPhone(v);if(f==='dni') v=cleanDni(v);l[f]=v;}if(!l.nombre&&!l.apellido&&!l.dni) continue;leads.push(l);}
+    return leads;
+  }
+
+  // --- Headerless mode: auto-detect columns by content ---
+  // Known layout from UCEMA data: [Nombre, Apellido, DNI, Semestre, Programa, Teléfono, Email, Origen, Colegio, Beca/notas, Motivación, ...]
+  const numCols = Math.max(...rows.map(r=>r.length),1);
+
+  // Score each column by type
+  function isEmail(v) { return /[\w.\-+]+@[\w.\-]+\.\w{2,}/.test(String(v)); }
+  function isDni(v) { const d = String(v).replace(/\.0*$/,'').replace(/[^0-9]/g,''); return d.length >= 7 && d.length <= 9 && !/[a-zA-Z@]/.test(String(v).replace(/\.0+$/,'')); }
+  function isPhone(v) { const s = String(v); return /^[=+]?\+?\d[\d\s\-\.]{8,}$/.test(s) || (s.startsWith('=') && s.replace(/\D/g,'').length >= 10); }
+  function isSemestre(v) { return /\d{4}\s*SEM/i.test(String(v)); }
+  function isPrograma(v) { return /\b(LIE|LIA|LIFI|LIEM|CCP|LIND|LIAN|ININF|INIA|LIRI|LICP|LIMA|ABOG|ACTU|BA)\b/i.test(String(v)); }
+  function isOrigen(v) { return /consulta\s*web|unbounce|referid|feria|redes|meta\b|instagram|facebook|google|cpc|pauta/i.test(String(v)); }
+  function isName(v) { const s = String(v).trim(); return s.length > 1 && s.length < 50 && /^[a-záéíóúñüA-ZÁÉÍÓÚÑÜ\s'\-]+$/.test(s); }
+
+  const scores = {};
+  for (const t of ['email','dni','phone','sem','prog','origen','name']) scores[t] = new Array(numCols).fill(0);
+  const sample = rows.slice(0, Math.min(rows.length, 50));
+  for (const row of sample) {
+    for (let c = 0; c < numCols; c++) {
+      const v = row[c]; if (v == null || v === '') continue;
+      if (isEmail(v)) scores.email[c]++;
+      if (isDni(v)) scores.dni[c]++;
+      if (isPhone(v)) scores.phone[c]++;
+      if (isSemestre(v)) scores.sem[c]++;
+      if (isPrograma(v)) scores.prog[c]++;
+      if (isOrigen(v)) scores.origen[c]++;
+      if (isName(v)) scores.name[c]++;
+    }
+  }
+
+  function best(type, exclude) { let b=-1,t=0; for(let c=0;c<numCols;c++){if(exclude.includes(c)) continue; if(scores[type][c]>t){t=scores[type][c];b=c;}} return t>0?b:-1; }
+  const used = [];
+  const pick = (type) => { const c = best(type, used); if (c >= 0) used.push(c); return c; };
+
+  const cEmail = pick('email');
+  const cDni = pick('dni');
+  const cPhone = pick('phone');
+  const cSem = pick('sem');
+  const cProg = pick('prog');
+  const cOrig = pick('origen');
+  // Name: up to 2 columns
+  const nameCols = [];
+  for (let pass = 0; pass < 2; pass++) { const c = best('name', used); if (c >= 0) { nameCols.push(c); used.push(c); } }
+  nameCols.sort((a,b) => a - b);
+  // Remaining columns for colegio, beca, motivacion
+  const remaining = [];
+  for (let c = 0; c < numCols; c++) if (!used.includes(c)) remaining.push(c);
+
+  // Try to assign remaining: first unused = colegio, second = beca/notes, third = motivacion
+  const cColegio = remaining[0] ?? -1;
+  const cBeca = remaining[1] ?? -1;
+  const cMotiv = remaining[2] ?? -1;
+
+  const leads = [];
+  for (const row of rows) {
+    if (!row || row.every(c => !c && c !== 0)) continue;
+    const get = c => (c >= 0 && c < row.length && row[c] != null) ? String(row[c]).trim() : '';
+
+    let nombre = '', apellido = '';
+    if (nameCols.length >= 2) { nombre = get(nameCols[0]); apellido = get(nameCols[1]); }
+    else if (nameCols.length === 1) { const p = get(nameCols[0]).split(/\s+/); nombre = p[0]||''; apellido = p.slice(1).join(' ')||''; }
+
+    const telefono = cleanPhone(get(cPhone));
+    const dni = cleanDni(get(cDni));
+    const email = get(cEmail);
+    const semestre = get(cSem);
+    const programa = get(cProg);
+    const origen = get(cOrig);
+    const colegio = get(cColegio);
+    const becaRaw = get(cBeca);
+    const motivacion = get(cMotiv);
+    const beca = /beca|pirelli|descuento|scholarship/i.test(becaRaw) ? 'si' : 'no';
+
+    if (!nombre && !apellido && !dni) continue;
+    leads.push({ nombre, apellido, dni, telefono, email, colegio, origen, beca, programa, semestre, motivacion, asistioFeria: '' });
+  }
+  return leads;
+}
+function parseCSV(text){const wb=XLSX.read(text,{type:'string'}),sh=wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(sh,{header:1,defval:''});const ts=XLSX.utils.aoa_to_sheet(rows),tw=XLSX.utils.book_new();XLSX.utils.book_append_sheet(tw,ts,'S1');return parseExcel(XLSX.write(tw,{type:'array',bookType:'xlsx'}));}
+async function parseImage(file){const lt=document.getElementById('loadTx');lt.textContent='OCR...';const res=await Tesseract.recognize(file,'spa+eng',{logger:m=>{if(m.status==='recognizing text')lt.textContent=`OCR: ${Math.round((m.progress||0)*100)}%`;}});document.getElementById('ocrW').style.display='block';const lines=res.data.text.split('\n').map(l=>l.trim()).filter(l=>l);const lead={nombre:'',apellido:'',dni:'',telefono:'',email:'',colegio:'',origen:'',beca:'no',programa:'',semestre:'',motivacion:'',asistioFeria:''};for(const ln of lines){if(/\d{2}[\.\s]?\d{3}[\.\s]?\d{3}/.test(ln)&&!lead.dni){lead.dni=ln.match(/\d{2}[\.\s]?\d{3}[\.\s]?\d{3}/)[0];continue;}if(/(\+?\d[\d\s\-]{8,})/.test(ln)&&!lead.telefono){lead.telefono=ln.match(/(\+?\d[\d\s\-]{8,})/)[0].trim();continue;}if(/[\w.-]+@[\w.-]+\.\w+/.test(ln)&&!lead.email){lead.email=ln.match(/[\w.-]+@[\w.-]+\.\w+/)[0];continue;}if(/consulta\s*web/i.test(ln)){lead.origen='web';continue;}if(/referid/i.test(ln)){lead.origen='referido';continue;}if(/feria/i.test(ln)){lead.origen='rree';continue;}}const nameLines=lines.filter(l=>!/\d{2}[\.\s]?\d{3}|@|\+?\d{8,}|beca|consulta|feria|referid|fw-|sem\s|^\d{1,2}\//i.test(l)&&/^[a-záéíóúñ\s]+$/i.test(l)&&l.length>1&&l.length<40);if(nameLines.length>=2){lead.nombre=nameLines[0];lead.apellido=nameLines[1];}return [lead];}
+
+// ============================================================
+// UI
+// ============================================================
+let allLeads=[], activeFilter='all';
+const dropZone=document.getElementById('dropZone'),fileIn=document.getElementById('fileIn'),loader=document.getElementById('loader');
+function toggle(id){document.getElementById(id+'-body').classList.toggle('open');document.getElementById(id+'-chv').classList.toggle('open');}
+dropZone.addEventListener('click',()=>fileIn.click());
+dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('drag');});
+dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('drag');handleFiles(e.dataTransfer.files);});
+fileIn.addEventListener('change',e=>handleFiles(e.target.files));
+document.getElementById('sortSel').addEventListener('change',()=>render());
+
+// Manual add
+document.getElementById('addBtn').addEventListener('click',()=>{
+  const lead={nombre:document.getElementById('fNom').value.trim(),apellido:document.getElementById('fApe').value.trim(),dni:document.getElementById('fDni').value.trim(),telefono:document.getElementById('fTel').value.trim(),email:document.getElementById('fEm').value.trim(),colegio:document.getElementById('fCol').value.trim(),programa:document.getElementById('fProg').value,semestre:document.getElementById('fSem').value,origen:document.getElementById('fOrig').value,beca:document.getElementById('fBeca').value,motivacion:document.getElementById('fMotiv').value.trim(),asistioFeria:document.getElementById('fFeria').value};
+  if(!lead.nombre&&!lead.dni){alert('Al menos completá nombre o DNI');return;}
+  allLeads.push(evaluateLead(lead));render();
+  ['fNom','fApe','fDni','fTel','fEm','fCol','fMotiv'].forEach(id=>document.getElementById(id).value='');
+  ['fProg','fSem','fOrig'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('fBeca').value='no';document.getElementById('fFeria').value='';
+});
+
+// Salesforce
+// Show CORS warning if running from file://
+(function(){
+  if(window.location.protocol==='file:'){
+    document.getElementById('sfCorsWarn').style.display='block';
+  }
+})();
+
+document.getElementById('sfBtn').addEventListener('click', async () => {
+  const d  = document.getElementById('sfD').value.trim();
+  const ci = document.getElementById('sfCI').value.trim();
+  const cs = document.getElementById('sfCS').value.trim();
+  const u  = document.getElementById('sfU').value.trim();
+  const pw = document.getElementById('sfP').value.trim();
+  const tk = document.getElementById('sfT').value.trim();
+  const q  = document.getElementById('sfQ').value.trim();
+  const st = document.getElementById('sfSt');
+
+  // Salesforce requires password concatenated with security token
+  const p = pw + tk;
+
+  if (!d || !ci || !cs || !u || !pw) {
+    st.textContent = '⚠ Completá dominio, credenciales y contraseña';
+    st.style.color = 'var(--warm)'; return;
+  }
+  if (window.location.protocol === 'file:') {
+    st.textContent = '❌ No funciona desde file:// — hospedá el archivo en un servidor';
+    st.style.color = 'var(--hot)'; return;
+  }
+
+  st.textContent = '🔄 Autenticando...'; st.style.color = 'var(--tx3)';
+  try {
+    const ld = d.replace('.lightning.force.com', '.my.salesforce.com');
+    const tr = await fetch(`https://${ld}/services/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type:'password', client_id:ci, client_secret:cs, username:u, password:p })
+    });
+    if (!tr.ok) { const e = await tr.json().catch(()=>({})); throw new Error(e.error_description || 'Auth failed'); }
+    const td = await tr.json();
+    st.textContent = '✅ Consultando...';
+    const dr = await fetch(`${td.instance_url}/services/data/v59.0/query?q=${encodeURIComponent(q)}`, {
+      headers: { 'Authorization': `Bearer ${td.access_token}` }
+    });
+    if (!dr.ok) throw new Error('Query failed');
+    const dd = await dr.json(), recs = dd.records || [];
+    if (!recs.length) { st.textContent = '⚠ Sin resultados'; return; }
+    const sf = Object.keys(recs[0]).filter(k => k !== 'attributes');
+    const mp = { nombre:['nombre','first'], apellido:['apellido','last'], dni:['dni','documento'], telefono:['telefono','phone','cel','mobile'], email:['email','mail','correo'], colegio:['colegio','escuela','school'], origen:['origen','source','fuente','canal'], beca:['beca','scholarship'], programa:['programa','carrera','career'], semestre:['semestre','ingreso','periodo'], motivacion:['motiv','why','razon'] };
+    const fm = {};
+    for (const [lf, kw] of Object.entries(mp))
+      for (const s of sf) { const sl = s.toLowerCase().replace(/__c$/, '').replace(/_/g, ''); if (kw.some(k => sl.includes(k))) { fm[lf] = s; break; } }
+    document.getElementById('sfMap').style.display = 'block';
+    document.getElementById('sfMapL').innerHTML = Object.entries(fm).map(([l,s]) => `${l}←<code>${s}</code>`).join(', ');
+    let n = 0;
+    for (const r of recs) {
+      const l = {};
+      for (const [f, s] of Object.entries(fm)) l[f] = String(r[s] || '').trim();
+      l.asistioFeria = '';
+      if (l.nombre || l.apellido || l.dni) { allLeads.push(evaluateLead(l)); n++; }
+    }
+    st.textContent = `✅ ${n} leads importados`; st.style.color = 'var(--ok)';
+    render();
+  } catch(e) {
+    console.error(e);
+    st.textContent = `❌ ${e.message}`; st.style.color = 'var(--hot)';
+  }
+});
+
+async function handleFiles(files){if(!files||!files.length)return;loader.style.display='flex';for(const f of files){try{const ext=f.name.split('.').pop().toLowerCase();if(['xlsx','xls'].includes(ext)){document.getElementById('loadTx').textContent=`Leyendo ${f.name}...`;parseExcel(new Uint8Array(await f.arrayBuffer())).forEach(l=>allLeads.push(evaluateLead(l)));}else if(ext==='csv'){parseCSV(await f.text()).forEach(l=>allLeads.push(evaluateLead(l)));}else if(['png','jpg','jpeg','webp'].includes(ext)){(await parseImage(f)).forEach(l=>allLeads.push(evaluateLead(l)));}}catch(e){console.error(e);alert(`Error: ${e.message}`);}}loader.style.display='none';render();}
+
+function render(){
+  if(!allLeads.length){document.getElementById('resSection').style.display='none';document.getElementById('emptyState').style.display='block';document.getElementById('kTotal').textContent='0';document.getElementById('kAvg').textContent='—';document.getElementById('kHot').textContent='0';return;}
+  document.getElementById('resSection').style.display='block';document.getElementById('emptyState').style.display='none';
+  document.getElementById('kTotal').textContent=allLeads.length;
+  document.getElementById('kAvg').textContent=Math.round(allLeads.reduce((s,l)=>s+l.score,0)/allLeads.length);
+  const cnt={};TIERS.forEach(t=>cnt[t.key]=0);allLeads.forEach(l=>cnt[l.tier.key]++);
+  document.getElementById('kHot').textContent=(cnt['muy-hot']||0)+(cnt['hot']||0);
+
+  // Temp bar
+  const tb=document.getElementById('tempBar');tb.innerHTML='';
+  TIERS.forEach(t=>{if(cnt[t.key]>0){const s=document.createElement('div');s.className='temp-seg';s.style.flex=cnt[t.key];s.style.background=t.color;s.title=`${t.label}: ${cnt[t.key]}`;tb.appendChild(s);}});
+
+  // Chips
+  const ch=document.getElementById('chips');ch.innerHTML='';
+  const ac=document.createElement('div');ac.className=`chip ${activeFilter==='all'?'on':''}`;ac.innerHTML=`Todos <span class="chip-n">${allLeads.length}</span>`;ac.onclick=()=>{activeFilter='all';render();};ch.appendChild(ac);
+  TIERS.forEach(t=>{if(!cnt[t.key])return;const c=document.createElement('div');c.className=`chip ${activeFilter===t.key?'on':''}`;c.style.color=activeFilter===t.key?t.color:'';c.style.borderColor=activeFilter===t.key?t.color:'';c.innerHTML=`<span class="chip-dot" style="background:${t.color}"></span>${t.label} <span class="chip-n">${cnt[t.key]}</span>`;c.onclick=()=>{activeFilter=t.key;render();};ch.appendChild(c);});
+
+  // Filter & sort
+  let fl=activeFilter==='all'?[...allLeads]:allLeads.filter(l=>l.tier.key===activeFilter);
+  const sv=document.getElementById('sortSel').value;
+  if(sv==='score-desc')fl.sort((a,b)=>b.score-a.score);else if(sv==='score-asc')fl.sort((a,b)=>a.score-b.score);else fl.sort((a,b)=>(a.nombre+a.apellido).localeCompare(b.nombre+b.apellido));
+
+  // Cards
+  const cl=document.getElementById('cardList');cl.innerHTML='';
+  fl.forEach(lead=>{
+    const card=document.createElement('div');card.className=`card ${lead.tier.css}`;card.onclick=()=>card.classList.toggle('exp');
+    const brkHTML=Object.entries(lead.criteria).map(([k,c])=>{
+      const pct=c.raw;const col=pct>=70?'var(--ok)':pct>=40?'var(--warm)':'var(--hot)';
+      return `<div class="brk-row"><span class="brk-label">${c.label}</span><div class="brk-bar"><div class="brk-fill" style="width:${pct}%;background:${col}"></div></div><span class="brk-val" style="color:${col}">${pct}</span><span class="brk-w">×${Math.round(c.weight*100)}%</span></div><div style="font-size:10px;color:var(--tx3);padding:0 0 4px 0;margin-top:-2px">${c.detail}</div>`;
+    }).join('');
+    card.innerHTML=`
+      <div class="score-ring"><span class="sv">${lead.score}</span><span class="sl">/100</span></div>
+      <div class="card-info"><h4>${lead.nombre||'—'} ${lead.apellido||''}</h4><div class="card-meta">${lead.dni?`<span>🪪 ${lead.dni}</span>`:''}${lead.email?`<span>📧 ${lead.email}</span>`:''}${lead.telefono?`<span>📱 ${lead.telefono}</span>`:''}${lead.programa?`<span>🎓 ${lead.programa}</span>`:''}</div></div>
+      <div class="card-details">${lead.colegio?`<div>🏫 ${lead.colegio}</div>`:''}${lead.origen?`<div>📌 ${lead.origen}</div>`:''}${lead.semestre?`<div>📅 ${lead.semestre}</div>`:''}</div>
+      <div style="text-align:right"><div class="temp-badge">${lead.tier.label}</div><div class="click-hint" style="margin-top:4px">Click → detalle</div></div>
+      <div class="breakdown">${brkHTML}</div>`;
+    cl.appendChild(card);
+  });
+}
+
+// Export
+document.getElementById('expBtn').addEventListener('click',()=>{
+  if(!allLeads.length){alert('No hay leads');return;}
+  const rows=allLeads.map((l,i)=>({'#':i+1,'Nombre':l.nombre||'','Apellido':l.apellido||'','DNI':l.dni||'','Teléfono':l.telefono||'','Email':l.email||'','Colegio':l.colegio||'','Programa':l.programa||'','Semestre':l.semestre||'','Canal':l.origen||'','Motivación':l.motivacion||'','Beca':(l.beca&&l.beca!=='no')?'Sí':'No',
+    'Pts Programa':l.criteria.programa.raw,'Pts Inmediatez':l.criteria.semestre.raw,'Pts Canal':l.criteria.canal.raw,'Pts Colegio':l.criteria.colegio.raw,'Pts Motivación':l.criteria.motivacion.raw,'Pts Completitud':l.criteria.completitud.raw,'Pts DNI':l.criteria.dni.raw,'Pts Teléfono':l.criteria.telefono.raw,
+    'Score Final':l.score,'Temperatura':l.tier.label,
+    'Det. Programa':l.criteria.programa.detail,'Det. Inmediatez':l.criteria.semestre.detail,'Det. Canal':l.criteria.canal.detail,'Det. Colegio':l.criteria.colegio.detail,'Det. Motivación':l.criteria.motivacion.detail,'Det. Completitud':l.criteria.completitud.detail,'Det. DNI':l.criteria.dni.detail,'Det. Teléfono':l.criteria.telefono.detail}));
+  const cnt2={};TIERS.forEach(t=>cnt2[t.key]=0);allLeads.forEach(l=>cnt2[l.tier.key]++);const avg=Math.round(allLeads.reduce((s,l)=>s+l.score,0)/allLeads.length);
+  const sum=[{'Métrica':'Total Leads','Valor':allLeads.length},{'Métrica':'Score Promedio','Valor':avg},{'Métrica':'','Valor':''},{'Métrica':'— Distribución —','Valor':''}];
+  TIERS.forEach(t=>{if(cnt2[t.key]>0)sum.push({'Métrica':`${t.label} (${t.min}-${t.max})`,Valor:cnt2[t.key],Porcentaje:((cnt2[t.key]/allLeads.length)*100).toFixed(1)+'%'});});
+  const wb=XLSX.utils.book_new();const w1=XLSX.utils.json_to_sheet(rows);w1['!cols']=[{wch:4},{wch:14},{wch:16},{wch:13},{wch:16},{wch:26},{wch:20},{wch:10},{wch:14},{wch:16},{wch:30},{wch:6},{wch:10},{wch:10},{wch:10},{wch:10},{wch:10},{wch:10},{wch:10},{wch:12},{wch:30},{wch:30},{wch:30},{wch:30},{wch:30},{wch:35}];
+  XLSX.utils.book_append_sheet(wb,w1,'Leads');const w2=XLSX.utils.json_to_sheet(sum);w2['!cols']=[{wch:28},{wch:12},{wch:10}];XLSX.utils.book_append_sheet(wb,w2,'Resumen');
+  const d=new Date();XLSX.writeFile(wb,`LeadFunnel_v2_${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.xlsx`);
+});
+</script>
+</body>
+</html>
