@@ -1,0 +1,8 @@
+{
+  "name": "funneldeadmisiones",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "mkdir -p dist && cp lead-funnel-v3.html dist/lead-funnel-v3.html"
+  }
+}
